@@ -10,6 +10,7 @@ Cursors expire after a configurable time-to-live. Shorter values improve memory 
 
 ```bash
 # Default: 600 seconds (10 minutes)
+# Maximum: 31536000 seconds (one year)
 MAIL_IMAP_CURSOR_TTL_SECONDS=600
 ```
 

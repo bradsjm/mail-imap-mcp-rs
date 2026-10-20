@@ -151,7 +151,7 @@ pub struct MessageSummary {
 /// Attachment metadata
 ///
 /// Returned in message details. Includes optional extracted text for PDFs
-/// when `extract_attachment_text=true`.
+/// when `attachment_mode=extract_text`.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct AttachmentInfo {
     /// Filename if present in Content-Disposition or Content-Type
@@ -241,7 +241,7 @@ pub struct MessageDetail {
     pub headers: Option<Vec<(String, String)>>,
     /// Plain text body (truncated to `body_max_chars`)
     pub body_text: Option<String>,
-    /// Sanitized HTML body (if `include_html=true`, truncated)
+    /// Sanitized HTML body (with `body_mode=html` or `body_mode=both`, truncated)
     pub body_html: Option<String>,
     /// Attachment metadata (up to `MAX_ATTACHMENTS`)
     pub attachments: Option<Vec<AttachmentInfo>>,
@@ -315,7 +315,7 @@ pub struct SearchMessagesInput {
     /// Filter to messages on or after this date (YYYY-MM-DD)
     #[schemars(pattern(r"^\d{4}-\d{2}-\d{2}$"))]
     pub start_date: Option<String>,
-    /// Filter to messages before this date (YYYY-MM-DD)
+    /// Filter to messages on or before this date (YYYY-MM-DD)
     #[schemars(pattern(r"^\d{4}-\d{2}-\d{2}$"))]
     pub end_date: Option<String>,
     /// Maximum messages to return (1..100, default 10)

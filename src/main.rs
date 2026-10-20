@@ -241,7 +241,10 @@ fn log_http_bind_policy(bind_policy: &HttpBindPolicy, bind_address: &str, port: 
 }
 
 fn print_help_output() -> io::Result<()> {
-    let env_map: BTreeMap<String, String> = std::env::vars().collect();
+    // Keep only environment entries whose key and value are valid Unicode.
+    let env_map: BTreeMap<String, String> = std::env::vars_os()
+        .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?)))
+        .collect();
     let output = build_help_output(&env_map);
     let mut stdout = io::stdout().lock();
     stdout.write_all(output.as_bytes())?;

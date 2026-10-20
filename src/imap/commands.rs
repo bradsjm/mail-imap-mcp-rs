@@ -296,7 +296,7 @@ fn quote_mailbox(mailbox: &str) -> String {
 }
 
 /// Wraps text in a quoted string and escapes backslashes and double quotes.
-fn quote_string(text: &str) -> String {
+pub(crate) fn quote_string(text: &str) -> String {
     let mut quoted = String::with_capacity(text.len() + 2);
     quoted.push('"');
     for character in text.chars() {
@@ -735,6 +735,59 @@ where
     run_parsed_command(server, session, &command, |_| Ok(())).await
 }
 
+/// Sends `CREATE` for one mailbox and requires a tagged OK.
+///
+/// A tagged NO or BAD is [`CommandFailure::Rejected`]; a timeout or transport
+/// error after sending is [`CommandFailure::Uncertain`]. The command is never retried.
+pub async fn mailbox_create<T>(
+    server: &ServerConfig,
+    session: &mut Session<T>,
+    mailbox: &str,
+) -> Result<(), CommandFailure>
+where
+    T: AsyncRead + AsyncWrite + Unpin + Debug + Send,
+{
+    let command = format!("CREATE {}", quote_mailbox(mailbox));
+    run_parsed_command(server, session, &command, |_| Ok(())).await
+}
+
+/// Sends `RENAME` for one mailbox and requires a tagged OK.
+///
+/// A tagged NO or BAD is [`CommandFailure::Rejected`]; a timeout or transport
+/// error after sending is [`CommandFailure::Uncertain`]. The command is never retried.
+pub async fn mailbox_rename<T>(
+    server: &ServerConfig,
+    session: &mut Session<T>,
+    from_mailbox: &str,
+    to_mailbox: &str,
+) -> Result<(), CommandFailure>
+where
+    T: AsyncRead + AsyncWrite + Unpin + Debug + Send,
+{
+    let command = format!(
+        "RENAME {} {}",
+        quote_mailbox(from_mailbox),
+        quote_mailbox(to_mailbox)
+    );
+    run_parsed_command(server, session, &command, |_| Ok(())).await
+}
+
+/// Sends `DELETE` for one mailbox and requires a tagged OK.
+///
+/// A tagged NO or BAD is [`CommandFailure::Rejected`]; a timeout or transport
+/// error after sending is [`CommandFailure::Uncertain`]. The command is never retried.
+pub async fn mailbox_delete<T>(
+    server: &ServerConfig,
+    session: &mut Session<T>,
+    mailbox: &str,
+) -> Result<(), CommandFailure>
+where
+    T: AsyncRead + AsyncWrite + Unpin + Debug + Send,
+{
+    let command = format!("DELETE {}", quote_mailbox(mailbox));
+    run_parsed_command(server, session, &command, |_| Ok(())).await
+}
+
 /// Changes Gmail labels with a non-silent `UID STORE` and decodes the returned labels.
 ///
 /// No FETCH follows the STORE: removing the selected folder's label can
@@ -871,8 +924,9 @@ mod tests {
 
     use super::{
         CommandFailure, MailboxCounts, MetadataProjection, encode_gmail_label, expand_uid_members,
-        fetch_message_metadata, mailbox_status, store_message_labels, uid_copy_sequence,
-        uid_expunge_sequence, uid_move_sequence, uid_store_sequence, unescape_quoted_label,
+        fetch_message_metadata, mailbox_create, mailbox_delete, mailbox_rename, mailbox_status,
+        store_message_labels, uid_copy_sequence, uid_expunge_sequence, uid_move_sequence,
+        uid_store_sequence, unescape_quoted_label,
     };
     use crate::config::ServerConfig;
     use crate::errors::AppError;
@@ -1084,6 +1138,62 @@ mod tests {
         assert!(matches!(result, Err(CommandFailure::Rejected(_))));
         drop(session);
         assert!(peer.await.expect("peer task").is_empty());
+    }
+
+    /// Runs the CREATE, RENAME, or DELETE wrapper selected by `index` against a script.
+    async fn mailbox_command_with(
+        index: usize,
+        script: Vec<Step>,
+    ) -> (Result<(), CommandFailure>, Vec<String>) {
+        let server = test_server(1_000);
+        let (mut session, peer) = connect(script).await;
+        let result = match index {
+            0 => mailbox_create(&server, &mut session, "Archive/Sub").await,
+            1 => mailbox_rename(&server, &mut session, "Old", "New").await,
+            _ => mailbox_delete(&server, &mut session, "Old").await,
+        };
+        drop(session);
+        (result, peer.await.expect("peer task"))
+    }
+
+    /// Wire commands expected from the wrapper selected by `index`.
+    const MAILBOX_COMMANDS: [&str; 3] = [
+        "A0002 CREATE \"Archive/Sub\"",
+        "A0002 RENAME \"Old\" \"New\"",
+        "A0002 DELETE \"Old\"",
+    ];
+
+    #[tokio::test]
+    async fn mailbox_command_closed_without_tagged_reply_is_uncertain_and_not_replayed() {
+        for (index, expected) in MAILBOX_COMMANDS.iter().enumerate() {
+            let (result, commands) = mailbox_command_with(index, vec![Step::Close]).await;
+            assert!(
+                matches!(result, Err(CommandFailure::Uncertain(_))),
+                "command {index}"
+            );
+            assert_eq!(commands, vec![(*expected).to_owned()], "command {index}");
+        }
+    }
+
+    #[tokio::test]
+    async fn mailbox_command_tagged_no_is_rejected() {
+        for (index, expected) in MAILBOX_COMMANDS.iter().enumerate() {
+            let (result, commands) =
+                mailbox_command_with(index, vec![reply(&["{tag} NO refused"])]).await;
+            assert!(
+                matches!(result, Err(CommandFailure::Rejected(_))),
+                "command {index}"
+            );
+            assert_eq!(commands, vec![(*expected).to_owned()], "command {index}");
+        }
+    }
+
+    #[tokio::test]
+    async fn mailbox_command_tagged_ok_succeeds() {
+        for index in 0..MAILBOX_COMMANDS.len() {
+            let (result, _) = mailbox_command_with(index, vec![reply(&["{tag} OK done"])]).await;
+            assert!(result.is_ok(), "command {index}");
+        }
     }
 
     /// Runs `UID COPY` for UIDs 4, 5, and 9 against the replies.

@@ -830,6 +830,10 @@ pub fn build_preview(
     let mut chars = 0usize;
     if let Some(body) = parsed.body_text.as_deref() {
         'words: for word in body.split_whitespace() {
+            // Stop before appending a separator that would exceed the limit.
+            if chars >= preview_max_chars {
+                break 'words;
+            }
             if !preview.is_empty() {
                 preview.push(' ');
                 chars += 1;
@@ -1970,6 +1974,8 @@ mod tests {
         let outcome = preview_of("Subject: s\r\n\r\nalpha \r\n\r\n beta\tgamma", 50);
         assert_eq!(outcome.preview.as_deref(), Some("alpha beta gamma"));
 
+        let outcome = preview_of("Subject: s\r\n\r\nab    cd", 2);
+        assert_eq!(outcome.preview.as_deref(), Some("ab"));
         let outcome = preview_of("Subject: s\r\n\r\nab    cd", 3);
         assert_eq!(outcome.preview.as_deref(), Some("ab "));
         let outcome = preview_of("Subject: s\r\n\r\nab cd ef", 4);

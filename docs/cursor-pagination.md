@@ -81,9 +81,10 @@ To fetch the next page, pass the same `account_id`, the same ordered `mailboxes`
 
 ## Cursor Expiration
 
-Cursors expire after 10 minutes by default. This is configurable via:
+Cursors expire after 10 minutes by default. The maximum is 31,536,000 seconds (one year). This is configurable via:
 
 ```bash
+# Default: 600 seconds (10 minutes); maximum: 31536000 seconds (one year)
 MAIL_IMAP_CURSOR_TTL_SECONDS=600
 ```
 

@@ -226,7 +226,8 @@ pub async fn mailbox_metadata(
     gmail_capable: bool,
 ) -> AppResult<Option<MailboxInfo>> {
     let encoded_mailbox = encode_mailbox_name_for_command(mailbox);
-    let quoted_mailbox_pattern = format!("\"{}\"", encoded_mailbox.replace('"', "\\\""));
+    // LIST pattern quoted with backslashes and double quotes escaped.
+    let quoted_mailbox_pattern = commands::quote_string(&encoded_mailbox);
     let stream = timeout(
         socket_timeout(server),
         session.list(None, Some(quoted_mailbox_pattern.as_str())),
@@ -271,95 +272,88 @@ async fn reject_provider_managed_mailbox(
     Ok(())
 }
 
-/// Create a mailbox if it does not already exist.
+/// Create a mailbox unless an existence check finds it.
+///
+/// The check uses exact mailbox metadata, not the text of a server error. When
+/// `require_selectable` is true, a `\NoSelect` hierarchy node does not count as
+/// existing, so CREATE can turn it into a usable mailbox. A failed check happens
+/// before any mutation and is [`CommandFailure::Rejected`]. The CREATE outcome
+/// keeps its [`CommandFailure`] classification and is never retried.
 pub async fn create_mailbox_if_missing(
     server: &ServerConfig,
     session: &mut ImapSession,
     mailbox: &str,
-) -> AppResult<()> {
-    let encoded_mailbox = encode_mailbox_name_for_command(mailbox);
-    let result = timeout(socket_timeout(server), session.create(&encoded_mailbox))
+    require_selectable: bool,
+) -> Result<(), CommandFailure> {
+    // Metadata of the mailbox when it already exists.
+    let existing = mailbox_metadata(server, session, mailbox, false)
         .await
-        .map_err(|_| AppError::Timeout(format!("CREATE timed out for mailbox '{mailbox}'")))?;
-    match result {
-        Ok(_) => Ok(()),
-        Err(error) => {
-            let lowered = error.to_string().to_ascii_lowercase();
-            if lowered.contains("exists") || lowered.contains("already") {
-                Ok(())
-            } else {
-                Err(AppError::Internal(format!(
-                    "CREATE failed for mailbox '{mailbox}': {error}"
-                )))
-            }
-        }
+        .map_err(CommandFailure::Rejected)?;
+    if existing.is_some_and(|metadata| metadata.selectable || !require_selectable) {
+        return Ok(());
     }
+    commands::mailbox_create(server, session, mailbox).await
 }
 
 /// Rename or move a mailbox.
+///
+/// Missing parent mailboxes of the destination are created first and stay in place
+/// when the RENAME fails. Errors before the RENAME are [`CommandFailure::Rejected`].
 pub async fn rename_mailbox(
     server: &ServerConfig,
     session: &mut ImapSession,
     from_mailbox: &str,
     to_mailbox: &str,
-) -> AppResult<()> {
-    reject_provider_managed_mailbox(server, session, from_mailbox, "rename").await?;
+) -> Result<(), CommandFailure> {
+    reject_provider_managed_mailbox(server, session, from_mailbox, "rename")
+        .await
+        .map_err(CommandFailure::Rejected)?;
     create_parent_mailboxes(server, session, to_mailbox).await?;
-
-    let from_encoded = encode_mailbox_name_for_command(from_mailbox);
-    let to_encoded = encode_mailbox_name_for_command(to_mailbox);
-    timeout(
-        socket_timeout(server),
-        session.rename(&from_encoded, &to_encoded),
-    )
-    .await
-    .map_err(|_| AppError::Timeout(format!("RENAME timed out for mailbox '{from_mailbox}'")))
-    .and_then(|r| {
-        r.map_err(|e| {
-            AppError::Internal(format!(
-                "RENAME failed for mailbox '{from_mailbox}' to '{to_mailbox}': {e}"
-            ))
-        })
-    })
+    commands::mailbox_rename(server, session, from_mailbox, to_mailbox).await
 }
 
 /// Delete a mailbox.
+///
+/// Errors before the DELETE are [`CommandFailure::Rejected`].
 pub async fn delete_mailbox(
     server: &ServerConfig,
     session: &mut ImapSession,
     mailbox: &str,
-) -> AppResult<()> {
-    reject_provider_managed_mailbox(server, session, mailbox, "delete").await?;
-
-    let encoded_mailbox = encode_mailbox_name_for_command(mailbox);
-    timeout(socket_timeout(server), session.delete(&encoded_mailbox))
+) -> Result<(), CommandFailure> {
+    reject_provider_managed_mailbox(server, session, mailbox, "delete")
         .await
-        .map_err(|_| AppError::Timeout(format!("DELETE timed out for mailbox '{mailbox}'")))
-        .and_then(|r| {
-            r.map_err(|e| AppError::Internal(format!("DELETE failed for mailbox '{mailbox}': {e}")))
-        })
+        .map_err(CommandFailure::Rejected)?;
+    commands::mailbox_delete(server, session, mailbox).await
 }
 
 /// Create missing parent mailboxes for a hierarchical mailbox path.
+///
+/// The first failed CREATE stops the loop; parents created earlier remain.
 pub async fn create_parent_mailboxes(
     server: &ServerConfig,
     session: &mut ImapSession,
     mailbox: &str,
-) -> AppResult<()> {
-    for parent in mailbox_parent_paths(server, session, mailbox).await? {
-        create_mailbox_if_missing(server, session, &parent).await?;
+) -> Result<(), CommandFailure> {
+    // Parent paths ordered from the top of the hierarchy downward.
+    let parents = mailbox_parent_paths(server, session, mailbox)
+        .await
+        .map_err(CommandFailure::Rejected)?;
+    for parent in parents {
+        create_mailbox_if_missing(server, session, &parent, false).await?;
     }
     Ok(())
 }
 
 /// Create a mailbox path, creating any missing parent mailboxes first.
+///
+/// The operation is not atomic: parents created before a later failure remain.
 pub async fn create_mailbox_path(
     server: &ServerConfig,
     session: &mut ImapSession,
     mailbox: &str,
-) -> AppResult<()> {
+) -> Result<(), CommandFailure> {
     create_parent_mailboxes(server, session, mailbox).await?;
-    create_mailbox_if_missing(server, session, mailbox).await
+    create_mailbox_if_missing(server, session, mailbox, true).await
 }
 
 async fn mailbox_parent_paths(

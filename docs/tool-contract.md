@@ -417,6 +417,11 @@ Output `data`:
 - `result?`: final completed payload when `done=true`
 - `next_action?`: polling instruction for `imap_get_operation` when `done=false`
 
+Write operation execution:
+- A background worker owns every write step. The request does not run steps.
+- The first response waits up to the inline budget (1500 ms) for the worker. If the operation is not terminal by then, the response returns a pollable operation (`done=false` with a `next_action`) and the worker continues.
+- A dropped or timed-out request does not stop the worker. Poll with `imap_get_operation` to read the outcome.
+
 Completed bulk result payload:
 - `status`
 - `issues`
@@ -551,6 +556,9 @@ Behavior:
 - `create` auto-creates missing parent mailboxes before the target mailbox
 - `rename` is the mailbox move primitive and auto-creates missing destination parents
 - `delete` is non-recursive and surfaces the server error for non-empty mailboxes or mailboxes with children
+- `create` first checks that the mailbox exists with an exact metadata lookup and skips `CREATE` for an existing mailbox. A rejected `CREATE` stops the operation.
+- `create` and `rename` are not atomic. Parent mailboxes created before a later failure remain and are not listed in the result.
+- A tagged server refusal reports `failed`. A timeout or transport error after the command was sent reports `partial` with a non-retryable issue. `partial` with a non-retryable issue means the outcome is uncertain: inspect the mailbox state before another write. The command is never replayed.
 
 Output `data`:
 - `status`: `accepted|running|ok|partial|failed|canceled`

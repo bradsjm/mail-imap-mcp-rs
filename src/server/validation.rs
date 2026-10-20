@@ -274,7 +274,9 @@ pub(super) fn validate_operation_id(operation_id: &str) -> AppResult<()> {
 }
 
 pub(super) fn validate_mailbox(mailbox: &str) -> AppResult<()> {
-    if mailbox.is_empty() || mailbox.len() > 256 {
+    // Unicode character count, because the bound applies to characters rather than bytes.
+    let chars = mailbox.chars().count();
+    if mailbox.is_empty() || chars > 256 {
         return Err(AppError::InvalidInput(
             "mailbox must be 1..256 characters".to_owned(),
         ));
@@ -488,7 +490,9 @@ pub(super) fn check_gmail_query_supported(
 }
 
 pub(super) fn validate_search_text(input: &str) -> AppResult<()> {
-    if input.is_empty() || input.len() > 256 {
+    // Unicode character count, because the bound applies to characters rather than bytes.
+    let chars = input.chars().count();
+    if input.is_empty() || chars > 256 {
         return Err(AppError::InvalidInput(
             "search text fields must be 1..256 chars".to_owned(),
         ));
@@ -547,7 +551,10 @@ pub(super) fn build_search_query(
         parts.push(format!("SINCE {}", imap_date(parse_ymd(start)?)));
     }
     if let Some(end) = &input.end_date {
-        let end_exclusive = parse_ymd(end)? + ChronoDuration::days(1);
+        // Exclusive bound one day after the inclusive end date; None means no later date exists.
+        let end_exclusive = parse_ymd(end)?.succ_opt().ok_or_else(|| {
+            AppError::InvalidInput(format!("invalid date '{end}', expected YYYY-MM-DD"))
+        })?;
         parts.push(format!("BEFORE {}", imap_date(end_exclusive)));
     }
     match thread {
@@ -639,6 +646,20 @@ fn imap_date(date: NaiveDate) -> String {
 }
 
 fn parse_ymd(input: &str) -> AppResult<NaiveDate> {
+    // Raw bytes of the candidate date, checked before semantic parsing for a fixed layout.
+    let bytes = input.as_bytes();
+    // Layout flag that requires ten bytes with digits in the year, month, and day positions.
+    let layout_ok = bytes.len() == 10
+        && bytes[..4].iter().all(u8::is_ascii_digit)
+        && bytes[4] == b'-'
+        && bytes[5..7].iter().all(u8::is_ascii_digit)
+        && bytes[7] == b'-'
+        && bytes[8..].iter().all(u8::is_ascii_digit);
+    if !layout_ok {
+        return Err(AppError::InvalidInput(format!(
+            "invalid date '{input}', expected YYYY-MM-DD"
+        )));
+    }
     NaiveDate::parse_from_str(input, "%Y-%m-%d")
         .map_err(|_| AppError::InvalidInput(format!("invalid date '{input}', expected YYYY-MM-DD")))
 }
@@ -663,8 +684,8 @@ mod tests {
     use super::{
         build_flag_update, build_label_update, build_mailbox_action, build_message_action,
         build_search_query, check_gmail_query_supported, dedupe_and_parse_message_ids,
-        escape_imap_quoted, parse_bulk_message_ids, validate_attachment_input, validate_flag,
-        validate_list_mailboxes_input, validate_mailbox, validate_search_input,
+        escape_imap_quoted, parse_bulk_message_ids, parse_ymd, validate_attachment_input,
+        validate_flag, validate_list_mailboxes_input, validate_mailbox, validate_search_input,
         validate_search_text,
     };
     use crate::errors::AppError;
@@ -1000,6 +1021,48 @@ mod tests {
                 err.to_string()
                     .contains("preview_max_chars must be in range 50..500")
             );
+        }
+    }
+
+    #[test]
+    fn parse_ymd_requires_strict_ascii_layout() {
+        for value in ["+262142-12-31", "2024-1-01", "20240-01-01"] {
+            let err = parse_ymd(value).expect_err("non-canonical date must be rejected");
+            assert!(matches!(err, AppError::InvalidInput(_)), "{value}: {err}");
+            assert!(
+                err.to_string().contains("expected YYYY-MM-DD"),
+                "{value}: {err}"
+            );
+        }
+        parse_ymd("2024-02-29").expect("canonical leap date must parse");
+    }
+
+    #[test]
+    fn build_search_query_keeps_end_date_inclusive() {
+        let input = SearchMessagesInput {
+            end_date: Some("2024-02-28".to_owned()),
+            ..new_search_input()
+        };
+
+        assert_eq!(
+            build_search_query(&input, None).expect("query builds"),
+            "BEFORE 29-Feb-2024"
+        );
+    }
+
+    #[test]
+    fn character_limits_count_unicode_characters() {
+        let accepted = "\u{e9}".repeat(256);
+        let rejected = "\u{e9}".repeat(257);
+
+        validate_mailbox(&accepted).expect("256 characters must be accepted");
+        validate_search_text(&accepted).expect("256 characters must be accepted");
+        for result in [
+            validate_mailbox(&rejected).map(|_| ()),
+            validate_search_text(&rejected).map(|_| ()),
+        ] {
+            let err = result.expect_err("257 characters must be rejected");
+            assert!(matches!(err, AppError::InvalidInput(_)));
         }
     }
 

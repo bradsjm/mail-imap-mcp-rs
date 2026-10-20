@@ -444,36 +444,38 @@ impl MailboxCursorStore {
     ) -> Result<MailboxCursorPage, MailboxCursorClaimError> {
         self.cleanup();
 
-        let entry = self
-            .entries
-            .get(cursor)
-            .ok_or(MailboxCursorClaimError::MissingOrExpired)?;
-        if entry.account_id != account_id {
-            return Err(MailboxCursorClaimError::AccountMismatch);
-        }
-        if entry.offset > entry.mailboxes.len() {
-            return Err(MailboxCursorClaimError::OffsetOutOfRange);
-        }
-
-        let end = entry
-            .offset
-            .saturating_add(limit)
-            .min(entry.mailboxes.len());
-        let page = MailboxCursorPage {
-            mailboxes: entry.mailboxes[entry.offset..end].to_vec(),
-            total: entry.total,
-            truncated: entry.truncated,
-            has_more: end < entry.mailboxes.len(),
-        };
-
-        if page.has_more {
+        // Validate the cursor and build the page under one mutable borrow.
+        let page = {
             let entry = self
                 .entries
                 .get_mut(cursor)
-                .expect("validated mailbox cursor must remain present");
-            entry.offset = end;
-            entry.expires_at = self.clock.now() + self.ttl;
-        } else {
+                .ok_or(MailboxCursorClaimError::MissingOrExpired)?;
+            if entry.account_id != account_id {
+                return Err(MailboxCursorClaimError::AccountMismatch);
+            }
+            if entry.offset > entry.mailboxes.len() {
+                return Err(MailboxCursorClaimError::OffsetOutOfRange);
+            }
+
+            let end = entry
+                .offset
+                .saturating_add(limit)
+                .min(entry.mailboxes.len());
+            let page = MailboxCursorPage {
+                mailboxes: entry.mailboxes[entry.offset..end].to_vec(),
+                total: entry.total,
+                truncated: entry.truncated,
+                has_more: end < entry.mailboxes.len(),
+            };
+
+            if page.has_more {
+                entry.offset = end;
+                entry.expires_at = self.clock.now() + self.ttl;
+            }
+            page
+        };
+
+        if !page.has_more {
             self.entries.remove(cursor);
         }
 

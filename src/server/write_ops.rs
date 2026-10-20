@@ -1,11 +1,13 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Debug;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use async_imap::Session;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::Mutex;
+use tokio::task::JoinHandle;
+use tokio::time::timeout;
 use tracing::error;
 
 use crate::config::ServerConfig;
@@ -314,15 +316,27 @@ impl MailImapServer {
         ))
     }
 
+    /// Creates an operation, starts its worker, and waits up to the inline budget.
+    ///
+    /// Only the worker runs steps, so a dropped or timed-out request never stops the
+    /// operation. A worker that stopped abnormally is recorded through the fail path.
     async fn start_write_operation(
         &self,
         spec: StoredOperationSpec,
     ) -> AppResult<OperationStatusData> {
         let operation_id = self.create_operation(spec).await;
-        let deadline = Instant::now() + Duration::from_millis(WRITE_INLINE_BUDGET_MS);
-        self.run_operation_until(&operation_id, Some(deadline))
-            .await?;
-        self.ensure_operation_worker_running(&operation_id).await?;
+        // Handle of the worker that this call started.
+        let worker = self.ensure_operation_worker_running(&operation_id).await?;
+        if let Some(mut handle) = worker {
+            // Outcome of the wait; a timeout drops the handle and the worker continues.
+            let waited = timeout(Duration::from_millis(WRITE_INLINE_BUDGET_MS), &mut handle).await;
+            if let Ok(Err(join_error)) = waited {
+                let error = AppError::Internal(format!(
+                    "operation worker stopped abnormally: {join_error}"
+                ));
+                self.fail_operation(&operation_id, &error).await?;
+            }
+        }
         self.operation_response(&operation_id, true).await
     }
 
@@ -350,15 +364,16 @@ impl MailImapServer {
         operation_id
     }
 
-    fn spawn_operation_worker(&self, operation_id: String) {
+    /// Spawns the worker task that owns step execution and returns its handle.
+    fn spawn_operation_worker(&self, operation_id: String) -> JoinHandle<()> {
         let server = self.clone();
         tokio::spawn(async move {
             server.run_operation_worker(operation_id).await;
-        });
+        })
     }
 
     async fn run_operation_worker(&self, operation_id: String) {
-        let result = self.run_operation_until(&operation_id, None).await;
+        let result = self.run_operation_until(&operation_id).await;
         if let Err(error) = self.clear_operation_worker_started(&operation_id).await {
             error!(
                 operation_id = %operation_id,
@@ -382,17 +397,13 @@ impl MailImapServer {
         }
     }
 
-    async fn run_operation_until(
-        &self,
-        operation_id: &str,
-        deadline: Option<Instant>,
-    ) -> AppResult<()> {
+    /// Runs the steps of an operation until it is terminal, canceled, or fails.
+    ///
+    /// Only the worker calls this. Steps run one at a time under the account write lock,
+    /// and cancellation is checked between steps.
+    async fn run_operation_until(&self, operation_id: &str) -> AppResult<()> {
         let mut execution_ctx = OperationExecutionContext::default();
         loop {
-            if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
-                return Ok(());
-            }
-
             let step = {
                 let mut operations = self.operations.lock().await;
                 let operation = operations.get_mut(operation_id).ok_or_else(|| {
@@ -660,11 +671,17 @@ impl MailImapServer {
             .clone()
     }
 
-    async fn ensure_operation_worker_running(&self, operation_id: &str) -> AppResult<()> {
+    /// Starts the worker when none runs and returns its handle only in that case.
+    ///
+    /// The `worker_started` claim is taken under the operations mutex, so one call wins.
+    async fn ensure_operation_worker_running(
+        &self,
+        operation_id: &str,
+    ) -> AppResult<Option<JoinHandle<()>>> {
         if self.try_mark_operation_worker_started(operation_id).await? {
-            self.spawn_operation_worker(operation_id.to_owned());
+            return Ok(Some(self.spawn_operation_worker(operation_id.to_owned())));
         }
-        Ok(())
+        Ok(None)
     }
 
     async fn try_mark_operation_worker_started(&self, operation_id: &str) -> AppResult<bool> {
@@ -813,6 +830,8 @@ impl MailImapServer {
         };
 
         let mut issues = Vec::new();
+        // Status of the result; failures below replace it.
+        let mut status = "ok";
         let operation = match action {
             MailboxAction::Create { mailbox } => {
                 imap::create_mailbox_path(&self.config, session, mailbox).await
@@ -825,15 +844,20 @@ impl MailImapServer {
                 imap::delete_mailbox(&self.config, session, mailbox).await
             }
         };
-        if let Err(error) = operation {
-            issues.push(ToolIssue::from_error(mailbox_action_stage(action), &error));
+        if let Err(failure) = operation {
+            // Any command error discards the session so that no later command uses it.
+            execution_ctx.discard_session();
+            let (failure_status, issue) =
+                mailbox_failure_outcome(mailbox_action_stage(action), failure);
+            status = failure_status;
+            issues.push(issue);
         } else {
             execution_ctx.selected_mailbox = None;
             execution_ctx.selected_readonly = None;
             execution_ctx.selected_uidvalidity = None;
         }
 
-        let status = status_from_issue_and_counts(&issues, issues.is_empty()).to_owned();
+        let status = status.to_owned();
         MailboxManagementResult {
             status,
             issues,
@@ -1099,6 +1123,27 @@ fn cached_uidvalidity(selected_uidvalidity: &Option<u32>) -> AppResult<u32> {
             "selected mailbox uidvalidity cache missing during validation".to_owned(),
         )
     })
+}
+
+/// Maps a failed mailbox command to the result status and its issue.
+///
+/// A tagged rejection is `failed` and keeps the error classification. An uncertain
+/// outcome is `partial` and not retryable, because the server may have applied the command.
+fn mailbox_failure_outcome(
+    stage: &str,
+    failure: imap::CommandFailure,
+) -> (&'static str, ToolIssue) {
+    match failure {
+        imap::CommandFailure::Rejected(error) => ("failed", ToolIssue::from_error(stage, &error)),
+        imap::CommandFailure::Uncertain(error) => (
+            "partial",
+            ToolIssue::from_error(stage, &error)
+                .non_retryable()
+                .with_detail(
+                    "the command was sent and its outcome is unknown; inspect the mailbox state before another write",
+                ),
+        ),
+    }
 }
 
 fn evict_completed_operations(
@@ -1739,12 +1784,13 @@ mod tests {
         ExecutionCapabilities, FailureKind, GroupCommandOutcome, OperationExecutionContext,
         PhaseFailure, PropertyOutcome, build_bulk_message_response, cached_uidvalidity,
         check_message_action_capabilities, check_property_update_capabilities,
-        evict_completed_operations, flag_store_query, message_group_results, message_result,
-        property_results, run_message_action, run_property_update,
+        evict_completed_operations, flag_store_query, mailbox_failure_outcome,
+        message_group_results, message_result, property_results, run_message_action,
+        run_property_update,
     };
     use crate::config::ServerConfig;
     use crate::errors::AppError;
-    use crate::imap::CopyUidMapping;
+    use crate::imap::{CommandFailure, CopyUidMapping};
     use crate::message_id::MessageId;
     use crate::models::{SetOperation, UpdateMessageLabelsInput};
     use crate::server::MailImapServer;
@@ -2707,5 +2753,132 @@ mod tests {
         let results = property_results(&group_of(&[7]), &label_update(), &outcome);
         assert_eq!(results[0].status, "partial");
         assert!(!results[0].issues[0].retryable);
+    }
+
+    /// Builds a flag update spec for an account that the configuration does not contain.
+    ///
+    /// Its only step fails while opening the session, so no network is used.
+    fn unknown_account_spec() -> StoredOperationSpec {
+        StoredOperationSpec::UpdateProperties(UpdatePropertiesOperation {
+            account_id: "ghost".to_owned(),
+            update: flag_update(),
+            message_ids: vec![message_id("INBOX", 7, 4)],
+            groups: vec![group_of(&[4])],
+            next_group_index: 0,
+            result_by_id: BTreeMap::new(),
+        })
+    }
+
+    /// Waits until the operations map holds one operation and returns its id.
+    async fn only_operation_id(server: &MailImapServer) -> String {
+        loop {
+            if let Some(id) = server.operations.lock().await.keys().next().cloned() {
+                return id;
+            }
+            tokio::task::yield_now().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn dropped_request_does_not_stop_the_worker() {
+        let server = MailImapServer::new(schema_test_server_config());
+        let lock = server.account_write_lock("ghost").await;
+        let guard = lock.lock().await;
+        let request = tokio::spawn({
+            let server = server.clone();
+            async move { server.start_write_operation(unknown_account_spec()).await }
+        });
+        let operation_id = only_operation_id(&server).await;
+
+        request.abort();
+        assert!(
+            request
+                .await
+                .expect_err("request must be aborted")
+                .is_cancelled()
+        );
+        {
+            let operations = server.operations.lock().await;
+            let operation = operations.get(&operation_id).expect("stored operation");
+            assert!(!operation.state.is_terminal());
+        }
+        drop(guard);
+
+        // The worker finishes the operation without any poll.
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                let terminal = {
+                    let operations = server.operations.lock().await;
+                    operations
+                        .get(&operation_id)
+                        .is_some_and(|operation| operation.state.is_terminal())
+                };
+                if terminal {
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("worker must finish the operation after the request was dropped");
+        let operations = server.operations.lock().await;
+        let operation = operations.get(&operation_id).expect("stored operation");
+        assert_eq!(operation.state.state_label(), "failed");
+        assert!(!operation.worker_started);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn slow_worker_returns_pollable_operation_after_inline_budget() {
+        let server = MailImapServer::new(schema_test_server_config());
+        let lock = server.account_write_lock("ghost").await;
+        let guard = lock.lock().await;
+
+        let response = server
+            .start_write_operation(unknown_account_spec())
+            .await
+            .expect("first response must be returned");
+
+        assert!(!response.operation.done);
+        assert_eq!(response.operation.state, "running");
+        let next_action = response.next_action.expect("polling action");
+        assert_eq!(next_action.tool, "imap_get_operation");
+        assert!(response.result.is_none());
+
+        // The worker keeps running and finishes once the lock is free.
+        drop(guard);
+        let operation_id = response.operation.operation_id;
+        let polled = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                let polled = server
+                    .operation_response(&operation_id, true)
+                    .await
+                    .expect("operation response");
+                if polled.operation.done {
+                    return polled;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("worker must finish after the lock is released");
+        assert_eq!(polled.status, "failed");
+    }
+
+    #[test]
+    fn mailbox_rejection_is_failed_and_uncertainty_is_partial_not_retryable() {
+        let (status, issue) = mailbox_failure_outcome(
+            "delete_mailbox",
+            CommandFailure::Rejected(AppError::Internal("DELETE rejected by server".to_owned())),
+        );
+        assert_eq!(status, "failed");
+        assert!(issue.retryable);
+
+        let (status, issue) = mailbox_failure_outcome(
+            "delete_mailbox",
+            CommandFailure::Uncertain(AppError::Timeout("DELETE timed out".to_owned())),
+        );
+        assert_eq!(status, "partial");
+        assert!(!issue.retryable);
+        assert!(issue.message.contains("inspect the mailbox state"));
     }
 }
