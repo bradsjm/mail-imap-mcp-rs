@@ -100,7 +100,7 @@ The project is distributed as an npm package published by cargo-dist.
 ### Package and Publish Source
 
 - Package name: `@bradsjm/mail-imap-mcp-rs`
-- Dist config source: `dist-workspace.toml` (`installers = ["npm"]`, `publish-jobs = ["npm"]`)
+- Dist config source: `dist-workspace.toml` (`installers = ["shell", "powershell", "npm"]`, `publish-jobs = ["npm"]`)
 - Publish workflow: `.github/workflows/release.yml`
 
 ### Runtime Behavior
@@ -134,7 +134,7 @@ The repository publishes GitHub Release archives/installers via cargo-dist.
 
 ### Tag Publish Flow
 
-- `release-please.yml` runs on `main` pushes or manual dispatch after `RELEASE_APP_PRIVATE_KEY` and `RELEASE_APP_CLIENT_ID` are configured. Set the client ID last. The release PR merges automatically after required checks pass.
+- `release-please.yml` runs on `main` pushes or manual dispatch on `main` after the `RELEASE_APP_PRIVATE_KEY` secret and `RELEASE_APP_CLIENT_ID` variable are configured. Set the `RELEASE_APP_CLIENT_ID` variable last. The release PR merges automatically after required checks pass.
 - Keep package versions, dist artifacts, and release tags aligned.
 - If release automation changes, update `README.md` install commands and this file together.
 

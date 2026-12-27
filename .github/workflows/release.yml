@@ -221,7 +221,18 @@ jobs:
           mv artifacts/global-dist-manifest.json artifacts/dist-manifest.json
           rm -f artifacts/*-dist-manifest.json
       - name: Attach artifacts to the published release
-        run: gh release upload "$GITHUB_REF_NAME" artifacts/* --repo "$GITHUB_REPOSITORY"
+        shell: bash
+        run: |
+          # Resume partial uploads without replacing published files.
+          existing=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets)
+          for file in artifacts/*; do
+            digest=$(jq -r --arg name "${file##*/}" '.assets[] | select(.name == $name) | .digest' <<< "$existing")
+            if [[ -z "$digest" ]]; then
+              gh release upload "$GITHUB_REF_NAME" "$file" --repo "$GITHUB_REPOSITORY"
+            else
+              echo "${digest#sha256:}  $file" | sha256sum --check
+            fi
+          done
 
   publish-npm:
     permissions:
