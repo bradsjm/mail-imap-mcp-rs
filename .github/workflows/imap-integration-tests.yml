@@ -21,17 +21,48 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
 
-  native:
+  plan:
     runs-on: ubuntu-22.04
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - name: Install cargo-dist
+        shell: bash
         run: curl --proto '=https' --tlsv1.2 -LsSf https://github.com/axodotdev/cargo-dist/releases/download/v0.31.0/cargo-dist-installer.sh | sh
-      - run: dist plan
-      - run: dist build --artifacts=local --target=x86_64-unknown-linux-gnu
+      - id: plan
+        shell: bash
+        run: |
+          dist plan --output-format=json > plan.json
+          jq -cer '"matrix=" + (.ci.github.artifacts_matrix | select(.include | length > 0) | tojson)' plan.json >> "$GITHUB_OUTPUT"
+
+  native:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: native-${{ join(matrix.targets, '-') }}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install cargo-dist
+        if: runner.os != 'Windows'
+        shell: bash
+        run: ${{ matrix.install_dist.run }}
+      - name: Install cargo-dist on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ${{ matrix.install_dist.run }}
+      - name: Install build dependencies
+        if: matrix.packages_install != ''
+        run: ${{ matrix.packages_install }}
+      - run: dist build ${{ matrix.dist_args }}
 
   docker:
     strategy:
