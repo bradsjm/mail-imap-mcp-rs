@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 184" role="img" aria-labelledby="title">
+  <title id="title">Find my trip itinerary. Trip itinerary: itinerary.pdf</title>
+  <rect width="880" height="184" rx="14" fill="#093e3b"/>
+  <path d="M-15 128C66 128 28 38 87 38S148 178 250 117Q314 80 325-8M765 202Q764 156 807 154C870 151 819 52 910 44"
+        fill="none" stroke="#46968a" stroke-width="2" stroke-dasharray="5 7"/>
+
+  <!-- An open envelope holds a flight itinerary. -->
+  <g transform="translate(104 18) rotate(-6 86 80)" stroke-linejoin="round">
+    <path d="M0 60 77 7Q86 1 95 7L172 60V142H0Z" fill="#429b8d"/>
+    <rect x="18" y="18" width="136" height="114" rx="7" fill="#fff9e9"/>
+    <path d="M18 66H154" stroke="#80b6a9" stroke-width="2" stroke-dasharray="4 4"/>
+    <path d="M34 41 39 41 43 45 54 44 47 30H53L65 43 76 43Q85 46 76 49L65 49 53 62H47L54 49 43 48 39 52H34L37 46Z" fill="#09665c"/>
+    <path d="M93 40H137M93 52H120M41 79H112" stroke="#8cbdb1" stroke-width="5" stroke-linecap="round"/>
+    <path d="M0 60 86 111 172 60V138Q172 146 164 146H8Q0 146 0 138Z" fill="#5ccbb1"/>
+    <path d="M2 143 77 94Q86 88 95 94L170 143Q168 146 164 146H8Q4 146 2 143" fill="#9ae9ce"/>
+    <g transform="translate(156 96) rotate(6)">
+      <path d="M24 24 52 52" stroke="#093e3b" stroke-width="20" stroke-linecap="round"/>
+      <path d="M24 24 52 52" stroke="#ffc65d" stroke-width="12" stroke-linecap="round"/>
+      <circle r="36" fill="#093e3b"/>
+      <circle r="29" fill="#dcfff6" stroke="#ffc65d" stroke-width="7"/>
+      <path d="M-13 0-4 9 14-10" fill="none" stroke="#09665c" stroke-width="6" stroke-linecap="round"/>
+    </g>
+  </g>
+
+  <!-- A sample request and its matching message. -->
+  <g font-family="system-ui, sans-serif">
+    <text x="364" y="66" font-size="33" font-weight="650" fill="#fff9e9">Find my trip itinerary.</text>
+    <path d="M366 88H788" stroke="#46968a"/>
+    <text x="365" y="132" font-size="25" font-weight="600" fill="#fff9e9">Trip itinerary</text>
+    <g transform="translate(572 103)">
+      <rect width="215" height="42" rx="21" fill="#bdf6e4"/>
+      <path d="M34 19 24 29A6 6 0 0 1 15.5 20.5L27 9A4 4 0 0 1 32.7 14.7L21 26.4A2 2 0 0 1 18.2 23.6L28 14"
+            fill="none" stroke="#093e3b" stroke-width="2.4" stroke-linecap="round"/>
+      <text x="46" y="29" font-size="23" font-weight="550" fill="#093e3b">itinerary.pdf</text>
+    </g>
+  </g>
+</svg>
