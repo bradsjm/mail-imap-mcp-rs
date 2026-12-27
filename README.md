@@ -129,6 +129,9 @@ curl --proto '=https' --tlsv1.2 -LsSf -o mail-imap-mcp-rs-installer.sh "$url"
 sh mail-imap-mcp-rs-installer.sh
 ```
 
+The installer selects the native build for your platform, including Apple Silicon.
+After installation, run `mail-imap-mcp-rs --version` to confirm the version.
+
 To run the same installer directly without inspecting it first:
 
 ```bash
