@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-IMAGE="greenmail/standalone:2.1.8"
+IMAGE="greenmail/standalone:2.1.19"
 NAME="mail-imap-mcp-rs-greenmail-test"
 GREENMAIL_HOST="${GREENMAIL_HOST:-127.0.0.1}"
 GREENMAIL_SMTP_PORT="${GREENMAIL_SMTP_PORT:-3025}"

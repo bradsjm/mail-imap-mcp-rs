@@ -10,9 +10,10 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Debug;
 
 use async_imap::Session;
+use async_imap::imap_proto::rfc4315::UidSetMember;
 use async_imap::imap_proto::{
     AttributeValue, MailboxDatum, MessageSection, Response, ResponseCode, SectionPath, Status,
-    StatusAttribute, UidSetMember,
+    StatusAttribute,
 };
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::time::timeout;
@@ -215,9 +216,7 @@ where
             }
             match parsed {
                 Response::Done {
-                    status,
-                    information,
-                    ..
+                    status, outcome, ..
                 } => {
                     return match status {
                         Status::Ok => match callback_error {
@@ -232,7 +231,7 @@ where
                             };
                             Err(CommandFailure::Rejected(AppError::Internal(format!(
                                 "{verb} rejected by server ({name}): {}",
-                                bounded_server_text(information.as_deref())
+                                bounded_server_text(outcome.information.as_deref())
                             ))))
                         }
                         Status::PreAuth | Status::Bye => Err(CommandFailure::Uncertain(
@@ -248,7 +247,7 @@ where
                         "{verb}: server closed the connection (BYE)"
                     ))));
                 }
-                Response::Continue { .. } => {
+                Response::Continue(_) => {
                     return Err(CommandFailure::Uncertain(AppError::Internal(format!(
                         "{verb}: unexpected continuation request"
                     ))));
@@ -594,20 +593,21 @@ struct CopyUidCollector {
 impl CopyUidCollector {
     /// Inspects one response and records any `COPYUID` code it carries.
     fn observe(&mut self, response: &Response<'_>, raw: &[u8]) {
-        let code = match response {
+        // Only successful tagged or untagged responses can supply a UID mapping.
+        let outcome = match response {
             Response::Data {
                 status: Status::Ok,
-                code: Some(code),
-                ..
+                outcome,
             }
             | Response::Done {
                 status: Status::Ok,
-                code: Some(code),
+                outcome,
                 ..
-            } => code,
+            } => outcome,
             _ => return,
         };
-        let ResponseCode::CopyUid(uidvalidity, sources, destinations) = code else {
+        // Keep the mapping borrowed until its size and ordering are validated.
+        let Some(ResponseCode::CopyUid(uidvalidity, sources, destinations)) = &outcome.code else {
             return;
         };
         if self.issue.is_some() {
@@ -917,7 +917,7 @@ mod tests {
     use std::collections::{BTreeMap, HashMap};
     use std::time::Duration;
 
-    use async_imap::imap_proto::UidSetMember;
+    use async_imap::imap_proto::rfc4315::UidSetMember;
     use async_imap::{Client, Session};
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream};
     use tokio::task::JoinHandle;

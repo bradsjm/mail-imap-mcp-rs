@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-IMAGE="greenmail/standalone:2.1.8"
+IMAGE="greenmail/standalone:2.1.19"
 NAME="mail-imap-mcp-rs-greenmail-inspector-test"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -234,7 +234,13 @@ export MAIL_IMAP_CA_CERT_PATH="$GREENMAIL_CA_CERT"
 export MAIL_IMAP_WRITE_ENABLED="true"
 
 run_inspector() {
-  npx --yes @modelcontextprotocol/inspector "$SERVER_BIN" --cli "$@"
+  # Inspector v2 filters the child environment. Pass the test settings without putting credentials in argv.
+  jq -n --arg bin "$SERVER_BIN" '{
+    mcpServers: {mail: {command: $bin, env: (env | {
+      MAIL_IMAP_DEFAULT_HOST, MAIL_IMAP_DEFAULT_PORT, MAIL_IMAP_DEFAULT_SECURE,
+      MAIL_IMAP_DEFAULT_USER, MAIL_IMAP_DEFAULT_PASS, MAIL_IMAP_CA_CERT_PATH, MAIL_IMAP_WRITE_ENABLED
+    })}}
+  }' | npx --yes @modelcontextprotocol/inspector --cli --quiet --config /dev/stdin --server mail "$@"
 }
 
 list_mailbox_pages() {
@@ -969,9 +975,8 @@ SEARCH_JSON=$(run_inspector \
   --tool-arg account_id=default \
   --tool-arg 'mailboxes=["INBOX"]' \
   --tool-arg limit=2)
-# GreenMail 2.1.8 answers partial body fetches with the non-conforming `BODY[]<0>{N}` (no space
-# before the literal), which no RFC 3501 parser accepts. Previews are therefore not requested here;
-# the strict conforming peer in scripts/bounded-prefix-mcp-smoke.py covers bounded prefix fetches.
+# Keep this search independent of partial FETCH formatting. The strict IMAP peer in
+# scripts/bounded-prefix-mcp-smoke.py checks bounded prefix fetches separately.
 assert_json "imap_search_messages first page output contract" "$SEARCH_JSON" '
   def envelope_ok:
     (.isError != true)

@@ -110,9 +110,13 @@ pub async fn connect_authenticated(
     let mut roots = RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     roots.add_parsable_certificates(server.trusted_ca_certs.iter().cloned());
-    let tls_config = ClientConfig::builder()
-        .with_root_certificates(roots)
-        .with_no_client_auth();
+    // Use rustls's default AWS-LC provider and safe protocol versions with the configured roots.
+    let tls_config =
+        ClientConfig::builder_with_provider(rustls::crypto::aws_lc_rs::default_provider().into())
+            .with_safe_default_protocol_versions()
+            .map_err(|e| AppError::Internal(format!("TLS configuration failed: {e}")))?
+            .with_root_certificates(roots)
+            .with_no_client_auth();
     let connector = TlsConnector::from(Arc::new(tls_config));
 
     let server_name = ServerName::try_from(account.host.clone())
@@ -936,10 +940,14 @@ mod tests {
         .map_err(|_| "tcp connect timeout".to_owned())
         .and_then(|r| r.map_err(|e| format!("tcp connect failed: {e}")))?;
 
-        let tls_config = ClientConfig::builder()
-            .dangerous()
-            .with_custom_certificate_verifier(Arc::new(NoCertificateVerification))
-            .with_no_client_auth();
+        let tls_config = ClientConfig::builder_with_provider(
+            rustls::crypto::aws_lc_rs::default_provider().into(),
+        )
+        .with_safe_default_protocol_versions()
+        .map_err(|e| format!("TLS configuration failed: {e}"))?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(NoCertificateVerification))
+        .with_no_client_auth();
         let connector = TlsConnector::from(Arc::new(tls_config));
 
         let server_name = ServerName::try_from(account.host.clone())

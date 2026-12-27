@@ -16,7 +16,7 @@ use std::time::Instant;
 
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
-use rmcp::model::{ErrorData, ServerCapabilities, ServerInfo};
+use rmcp::model::{ErrorData, ServerCapabilities, ServerConfig as McpServerConfig};
 use rmcp::{Json, ServerHandler, tool, tool_handler, tool_router};
 use tokio::sync::{Mutex, Semaphore};
 
@@ -341,8 +341,9 @@ impl MailImapServer {
 
 #[tool_handler(router = self.tool_router)]
 impl ServerHandler for MailImapServer {
-    fn get_info(&self) -> ServerInfo {
-        ServerInfo::new(ServerCapabilities::builder().enable_tools().build()).with_instructions(
+    /// Advertise the MCP tools and the write policy to clients.
+    fn get_info(&self) -> McpServerConfig {
+        McpServerConfig::new(ServerCapabilities::builder().enable_tools().build()).with_instructions(
             "Secure IMAP MCP server. Read operations are enabled by default; write tools require MAIL_IMAP_WRITE_ENABLED=true.",
         )
     }
@@ -500,8 +501,7 @@ mod tests {
 
     #[test]
     fn operation_status_schema_includes_partial_and_labels_properties() {
-        let schema =
-            schema_for_output::<ToolEnvelope<OperationStatusData>>().expect("valid schema");
+        let schema = schema_for_output::<ToolEnvelope<OperationStatusData>>();
         let root = serde_json::Value::Object(schema.as_ref().clone());
         let bulk = &root["$defs"]["BulkMessageOperationData"]["properties"];
         assert!(
@@ -550,7 +550,7 @@ mod tests {
 
     #[test]
     fn search_and_message_output_schemas_publish_new_fields() {
-        let schema = schema_for_output::<ToolEnvelope<SearchResultData>>().expect("valid schema");
+        let schema = schema_for_output::<ToolEnvelope<SearchResultData>>();
         let root = serde_json::Value::Object(schema.as_ref().clone());
         let data = &root["$defs"]["SearchResultData"];
         let properties = data["properties"].as_object().expect("search properties");
@@ -578,7 +578,7 @@ mod tests {
         let summary = &root["$defs"]["MessageSummary"]["properties"];
         assert!(summary.get("preview").is_some());
         assert!(summary.get("snippet").is_none());
-        let detail = schema_for_output::<ToolEnvelope<GetMessageData>>().expect("valid schema");
+        let detail = schema_for_output::<ToolEnvelope<GetMessageData>>();
         let detail = serde_json::Value::Object(detail.as_ref().clone());
         for properties in [summary, &detail["$defs"]["MessageDetail"]["properties"]] {
             for field in ["gmail_labels", "gmail_message_id", "gmail_thread_id"] {
@@ -601,51 +601,51 @@ mod tests {
         let expected = [
             (
                 "imap_list_accounts",
-                schema_for_output::<ToolEnvelope<ListAccountsData>>().expect("valid schema"),
+                schema_for_output::<ToolEnvelope<ListAccountsData>>(),
             ),
             (
                 "imap_list_mailboxes",
-                schema_for_output::<ToolEnvelope<ListMailboxesData>>().expect("valid schema"),
+                schema_for_output::<ToolEnvelope<ListMailboxesData>>(),
             ),
             (
                 "imap_search_messages",
-                schema_for_output::<ToolEnvelope<SearchResultData>>().expect("valid schema"),
+                schema_for_output::<ToolEnvelope<SearchResultData>>(),
             ),
             (
                 "imap_get_message",
-                schema_for_output::<ToolEnvelope<GetMessageData>>().expect("valid schema"),
+                schema_for_output::<ToolEnvelope<GetMessageData>>(),
             ),
             (
                 "imap_get_message_raw",
-                schema_for_output::<ToolEnvelope<GetMessageRawData>>().expect("valid schema"),
+                schema_for_output::<ToolEnvelope<GetMessageRawData>>(),
             ),
             (
                 "imap_apply_to_messages",
-                schema_for_output::<ToolEnvelope<OperationStatusData>>().expect("valid schema"),
+                schema_for_output::<ToolEnvelope<OperationStatusData>>(),
             ),
             (
                 "imap_update_message_flags",
-                schema_for_output::<ToolEnvelope<OperationStatusData>>().expect("valid schema"),
+                schema_for_output::<ToolEnvelope<OperationStatusData>>(),
             ),
             (
                 "imap_update_message_labels",
-                schema_for_output::<ToolEnvelope<OperationStatusData>>().expect("valid schema"),
+                schema_for_output::<ToolEnvelope<OperationStatusData>>(),
             ),
             (
                 "imap_manage_mailbox",
-                schema_for_output::<ToolEnvelope<OperationStatusData>>().expect("valid schema"),
+                schema_for_output::<ToolEnvelope<OperationStatusData>>(),
             ),
             (
                 "imap_get_operation",
-                schema_for_output::<ToolEnvelope<OperationStatusData>>().expect("valid schema"),
+                schema_for_output::<ToolEnvelope<OperationStatusData>>(),
             ),
             (
                 "imap_cancel_operation",
-                schema_for_output::<ToolEnvelope<OperationStatusData>>().expect("valid schema"),
+                schema_for_output::<ToolEnvelope<OperationStatusData>>(),
             ),
             (
                 "imap_get_attachment",
-                schema_for_output::<ToolEnvelope<GetAttachmentData>>().expect("valid schema"),
+                schema_for_output::<ToolEnvelope<GetAttachmentData>>(),
             ),
         ];
 
@@ -723,7 +723,7 @@ mod tests {
         assert_eq!(input["properties"]["include_counts"]["type"], "boolean");
         assert_eq!(input["properties"]["limit"]["default"], 50);
 
-        let schema = schema_for_output::<ToolEnvelope<ListMailboxesData>>().expect("valid schema");
+        let schema = schema_for_output::<ToolEnvelope<ListMailboxesData>>();
         let root = serde_json::Value::Object(schema.as_ref().clone());
         let mailbox = &root["$defs"]["MailboxInfo"];
         for field in ["total_messages", "unread_messages"] {
@@ -741,7 +741,7 @@ mod tests {
 
     #[test]
     fn attachment_output_schema_publishes_tagged_text_and_base64_alternatives() {
-        let schema = schema_for_output::<ToolEnvelope<GetAttachmentData>>().expect("valid schema");
+        let schema = schema_for_output::<ToolEnvelope<GetAttachmentData>>();
         let root = serde_json::Value::Object(schema.as_ref().clone());
         let data = &root["$defs"]["GetAttachmentData"];
         for field in [

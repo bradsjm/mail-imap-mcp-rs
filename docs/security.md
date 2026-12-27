@@ -11,6 +11,8 @@ The server defaults to MCP over stdio. Optional streamable HTTP transport is ava
 - HTTP binds to `127.0.0.1:8000` if you do not specify `--http-bind-address` or `--http-port`
 - MCP is served at `/mcp`
 - This localhost default reduces accidental network exposure during local development
+- The server checks the HTTP `Host` header (or HTTP/2 `:authority`) to prevent DNS rebinding. It allows `localhost`, `127.0.0.1`, `::1`, and the host or IP address you specify with `--http-bind-address`.
+- Binding to `0.0.0.0` or `::` keeps the loopback allowlist. Reverse proxies must send an allowed upstream `Host` header, such as `localhost`.
 
 ### HTTP Exposure Warning
 

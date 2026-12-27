@@ -196,12 +196,29 @@ fn build_http_router(
     Router::new().nest_service(MCP_HTTP_PATH, service)
 }
 
+/// Allow requests to the configured HTTP host without disabling DNS rebinding protection.
 fn build_http_transport_config(
     bind_address: &str,
     cancellation_token: CancellationToken,
 ) -> (StreamableHttpServerConfig, HttpBindPolicy) {
     let bind_policy = classify_http_bind_address(bind_address);
-    let config = StreamableHttpServerConfig::default().with_cancellation_token(cancellation_token);
+    // Retain the SDK's loopback hosts, including for wildcard listeners behind a proxy.
+    let mut config =
+        StreamableHttpServerConfig::default().with_cancellation_token(cancellation_token);
+    if bind_policy != HttpBindPolicy::Wildcard
+        && !config
+            .allowed_hosts
+            .iter()
+            .any(|host| host.eq_ignore_ascii_case(bind_address))
+    {
+        config.allowed_hosts.push(bind_address.to_owned());
+        // Clients may compress an IPv6 literal even when the bind address is expanded.
+        if let HttpBindPolicy::SpecificHost(host) = &bind_policy
+            && host != bind_address
+        {
+            config.allowed_hosts.push(host.clone());
+        }
+    }
 
     (config, bind_policy)
 }
@@ -361,7 +378,6 @@ mod tests {
     use axum::body::{Body, to_bytes};
     use axum::http::{Request, StatusCode, header};
     use clap::Parser;
-    use rmcp::transport::StreamableHttpServerConfig;
     use secrecy::SecretString;
     use tokio_util::sync::CancellationToken;
     use tower::ServiceExt;
@@ -501,19 +517,23 @@ mod tests {
             build_http_transport_config(DEFAULT_HTTP_BIND_ADDRESS, CancellationToken::new());
 
         assert_eq!(bind_policy, HttpBindPolicy::Loopback);
-        assert!(config.stateful_mode);
+        assert!(config.legacy_session_mode);
+        assert_eq!(config.allowed_hosts, ["localhost", "127.0.0.1", "::1"]);
     }
 
     #[test]
-    fn http_transport_config_keeps_defaults_for_explicit_non_loopback_host() {
-        let (config, bind_policy) =
-            build_http_transport_config("192.168.1.10", CancellationToken::new());
+    fn http_transport_config_allows_explicit_bind_hosts() {
+        for host in [
+            "192.168.1.10",
+            "imap.example.com",
+            "127.0.0.2",
+            "2001:db8::1",
+        ] {
+            let (config, _) = build_http_transport_config(host, CancellationToken::new());
 
-        assert_eq!(
-            bind_policy,
-            HttpBindPolicy::SpecificHost("192.168.1.10".to_owned())
-        );
-        assert!(config.stateful_mode);
+            assert!(config.legacy_session_mode);
+            assert!(config.allowed_hosts.iter().any(|allowed| allowed == host));
+        }
     }
 
     #[test]
@@ -522,7 +542,8 @@ mod tests {
             build_http_transport_config("0.0.0.0", CancellationToken::new());
 
         assert_eq!(bind_policy, HttpBindPolicy::Wildcard);
-        assert!(config.stateful_mode);
+        assert!(config.legacy_session_mode);
+        assert_eq!(config.allowed_hosts, ["localhost", "127.0.0.1", "::1"]);
     }
 
     #[test]
@@ -548,14 +569,19 @@ mod tests {
     }
     #[tokio::test]
     async fn http_router_serves_initialize_on_mcp_path_only() {
+        let (config, _) = build_http_transport_config(
+            "2001:0db8:0000:0000:0000:0000:0000:0001",
+            CancellationToken::new(),
+        );
         let router = build_http_router(
             Arc::new(crate::server::MailImapRuntime::new(test_server_config())),
-            StreamableHttpServerConfig::default().with_sse_keep_alive(None),
+            config.with_sse_keep_alive(None),
         );
 
         let initialize_request = Request::builder()
             .method("POST")
             .uri(MCP_HTTP_PATH)
+            .header(header::HOST, "[2001:db8::1]:8000")
             .header(header::CONTENT_TYPE, "application/json")
             .header(header::ACCEPT, "application/json,text/event-stream")
             .body(Body::from(
