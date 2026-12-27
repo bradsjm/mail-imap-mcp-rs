@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.5.0]
+
+### Breaking Changes
+
+- In `imap_search_messages`, replace `"mailbox": "INBOX"` with `"mailboxes": ["INBOX"]`. Search up to 10 mailboxes at once and read results in mailbox order.
+- Replace `snippet_max_chars` with `preview_max_chars` and read `preview` instead of `snippet`. Previews contain body text rather than the subject.
+- Delete requires `UIDPLUS`. Move requires native `MOVE` or `UIDPLUS`. The server rejects unsupported operations before changing any messages.
+
+### Added
+
+- Search conversations by message ID, use Gmail search queries, and request live mailbox counts with `include_counts`.
+- Read attachment text or download decoded bytes in chunks with `imap_get_attachment`.
+- Read Gmail labels, message IDs, and thread IDs. Use `imap_update_message_labels` to change labels on servers that support `X-GM-EXT-1`.
+- Get destination message IDs after copy or move when the server supplies a usable `COPYUID` mapping.
+
+### Changed
+
+- Updated Rust dependencies, including the MCP, IMAP, TLS, and message parsing libraries.
+- HTTP clients must use a permitted host. For wildcard binds, configure reverse proxies to forward a loopback host.
+
+### Fixed
+
+- Keep writes in the operation worker and report uncertain outcomes as partial and non-retryable to prevent duplicate changes.
+- Distinguish rejected mailbox opens from connection failures and name missing configuration variables at startup.
+- Enforce strict search dates, character limits, and the one-year cursor lifetime limit.
+
 ## [0.4.0]
 
 ### Added

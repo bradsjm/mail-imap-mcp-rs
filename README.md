@@ -65,12 +65,11 @@ Restart your client and ask: **“List the mailboxes in my default account.”**
 
 > Find unread messages in my inbox with “itinerary” in the subject.
 
-For [`v0.4.0`](https://github.com/bradsjm/mail-imap-mcp-rs/blob/v0.4.0/docs/tool-contract.md),
-the client can call `imap_search_messages` with these arguments:
+In `v0.5.0`, the client can call `imap_search_messages` with these arguments:
 
 ```json
 {
-  "mailbox": "INBOX",
+  "mailboxes": ["INBOX"],
   "subject": "itinerary",
   "unread_only": true
 }
@@ -78,8 +77,8 @@ the client can call `imap_search_messages` with these arguments:
 
 Pass a returned `message_id` to `imap_get_message` to read the message and inspect its attachments.
 
-**Building from this checkout?** Use `"mailboxes": ["INBOX"]` instead of `"mailbox": "INBOX"`.
-The [source tool reference](#tools) covers features that are not in `v0.4.0`.
+**Upgrading from `v0.4.0`?** Replace `mailbox` with `mailboxes` and `snippet_max_chars` with `preview_max_chars`.
+Read body text from `preview` instead of `snippet`. See the [migration notes](CHANGELOG.md#050).
 
 ## Install Options
 
@@ -122,7 +121,7 @@ Download the installer from [GitHub Releases](https://github.com/bradsjm/mail-im
 Inspect the script before you run it.
 
 ```bash
-url=https://github.com/bradsjm/mail-imap-mcp-rs/releases/download/v0.4.0/mail-imap-mcp-rs-installer.sh
+url=https://github.com/bradsjm/mail-imap-mcp-rs/releases/download/v0.5.0/mail-imap-mcp-rs-installer.sh
 curl --proto '=https' --tlsv1.2 -LsSf -o mail-imap-mcp-rs-installer.sh "$url"
 ```
 
@@ -133,7 +132,7 @@ sh mail-imap-mcp-rs-installer.sh
 To run the same installer directly without inspecting it first:
 
 ```bash
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/bradsjm/mail-imap-mcp-rs/releases/download/v0.4.0/mail-imap-mcp-rs-installer.sh | sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/bradsjm/mail-imap-mcp-rs/releases/download/v0.5.0/mail-imap-mcp-rs-installer.sh | sh
 ```
 
 </details>
@@ -181,8 +180,7 @@ By default, Cargo installs the executable at `$HOME/.cargo/bin/mail-imap-mcp-rs`
 
 ## Tools
 
-These tables describe **this checkout**. For the published `v0.4.0` package, see the
-[release tool contract](https://github.com/bradsjm/mail-imap-mcp-rs/blob/v0.4.0/docs/tool-contract.md).
+See the [tool contract](docs/tool-contract.md) for parameters, response fields, and examples.
 
 ### Read Mail
 
@@ -211,12 +209,12 @@ These tables describe **this checkout**. For the published `v0.4.0` package, see
 <details>
 <summary>Differences from v0.4.0 and provider requirements</summary>
 
-- **Search:** This checkout replaces `mailbox` with `mailboxes` and `snippet_max_chars` with `preview_max_chars`.
-- **New in this checkout (not in `v0.4.0`):** `include_counts`, `imap_get_attachment`, `imap_update_message_labels`,
+- **Search:** Use `mailboxes` and `preview_max_chars` instead of `mailbox` and `snippet_max_chars`.
+- **New in `v0.5.0`:** `include_counts`, `imap_get_attachment`, `imap_update_message_labels`,
   Gmail metadata, and conversation search (`thread_of_message_id`).
 - **Conversations:** Conversation search uses Gmail thread IDs or a limited search of message headers.
   Header matches can miss replies.
-- **Gmail:** This checkout reads labels, message IDs, and thread IDs.
+- **Gmail:** The server reads labels, message IDs, and thread IDs.
   `imap_update_message_labels` and `gmail_query` require `X-GM-EXT-1`.
   These Gmail features are not verified against a live Gmail account.
 - **Message actions:** Delete requires `UIDPLUS`. Move requires `MOVE` or `UIDPLUS`. Copy requires neither.
