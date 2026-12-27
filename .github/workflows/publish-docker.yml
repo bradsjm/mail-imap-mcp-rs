@@ -1,11 +1,11 @@
 name: Publish Docker Image
 
 on:
-  workflow_dispatch:
+  release:
+    types: [published]
 
 permissions:
   contents: read
-  packages: write
 
 env:
   REGISTRY: ghcr.io
@@ -13,6 +13,7 @@ env:
 
 jobs:
   meta:
+    if: github.event.release.author.login == 'bradsjm-releases[bot]' && !github.event.release.prerelease
     runs-on: ubuntu-24.04
     outputs:
       tags: ${{ steps.meta.outputs.tags }}
@@ -40,6 +41,10 @@ jobs:
             exit 1
           fi
 
+          if [[ "$GITHUB_REF_NAME" != "v$VERSION" ]]; then
+            echo "Release tag does not match Cargo.toml" >&2
+            exit 1
+          fi
           echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Extract Docker metadata
@@ -52,6 +57,9 @@ jobs:
             type=raw,value=latest
 
   build-amd64:
+    permissions:
+      contents: read
+      packages: write
     needs: meta
     runs-on: ubuntu-24.04
     outputs:
@@ -83,6 +91,9 @@ jobs:
           cache-to: type=gha,scope=amd64,mode=max
 
   build-arm64:
+    permissions:
+      contents: read
+      packages: write
     needs: meta
     runs-on: ubuntu-24.04-arm
     outputs:
@@ -114,6 +125,9 @@ jobs:
           cache-to: type=gha,scope=arm64,mode=max
 
   manifest:
+    permissions:
+      contents: read
+      packages: write
     needs:
       - meta
       - build-amd64

@@ -369,6 +369,13 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
+Use a Conventional Commit title for your pull request. The squash commit uses that title.
+With release automation enabled, `fix:` and `fix(deps):` request a patch, `feat:` requests a minor
+release, and `feat!:` requests a major release. Documentation and maintenance changes alone
+do not trigger a release. Release Please updates the changelog and version in a pull request.
+After checks pass, that pull request merges automatically. Its GitHub release triggers the
+native downloads, npm package, and Docker images.
+
 ## License
 
 [MIT](LICENSE)

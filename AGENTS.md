@@ -90,8 +90,8 @@ The repository includes a minimal multi-stage Dockerfile for running the MCP ser
 - If dependencies require a non-scratch runtime, document why in the PR/commit message.
 - Keep `.dockerignore` aligned with repo layout to avoid leaking local files and reduce context size.
 - Docker publish workflow: `.github/workflows/publish-docker.yml`.
-- Docker publish trigger: git tags matching `v*.*.*`.
-- Published image tags include `latest`, `vX.Y.Z`, and `X.Y.Z` on GHCR.
+- Docker publish trigger: a stable release published by `bradsjm-releases[bot]`.
+- Published image tags are `latest` and `vX.Y.Z` on GHCR.
 
 ## NPM / NPX Distribution
 
@@ -100,7 +100,7 @@ The project is distributed as an npm package published by cargo-dist.
 ### Package and Publish Source
 
 - Package name: `@bradsjm/mail-imap-mcp-rs`
-- Dist config source: `dist-workspace.toml` (`installers = ["npm"]`, `publish-jobs = ["npm"]`)
+- Dist config source: `dist-workspace.toml` (`installers = ["shell", "powershell", "npm"]`, `publish-jobs = ["npm"]`)
 - Publish workflow: `.github/workflows/release.yml`
 
 ### Runtime Behavior
@@ -112,7 +112,7 @@ The project is distributed as an npm package published by cargo-dist.
 ### Publishing Rules for Agents
 
 - Do not change package scope (`@bradsjm`) unless explicitly requested.
-- Prefer workflow-dispatch releases that compute the release tag from `Cargo.toml`.
+- Use Release Please for version changes, tags and GitHub releases. Use `fix:`, `feat:` or `feat!:` PR titles for patch, minor or major releases.
 - Prefer npm trusted publishing (GitHub OIDC + provenance) over token-based npm publish.
 
 ## Release Assets (Curl Installer)
@@ -122,7 +122,7 @@ The repository publishes GitHub Release archives/installers via cargo-dist.
 ### Release Workflow
 
 - Release workflow: `.github/workflows/release.yml`
-- Trigger: `workflow_dispatch`
+- Trigger: a stable release published by `bradsjm-releases[bot]`.
 - Dist generates archives/checksums/installers from `dist-workspace.toml` target and installer settings.
 
 ### Installer Behavior and Guardrails
@@ -134,7 +134,7 @@ The repository publishes GitHub Release archives/installers via cargo-dist.
 
 ### Tag Publish Flow
 
-- `release.yml` and `publish-docker.yml` run on `workflow_dispatch`.
+- `release-please.yml` runs on `main` pushes or manual dispatch on `main` after the `RELEASE_APP_PRIVATE_KEY` secret and `RELEASE_APP_CLIENT_ID` variable are configured. Set the `RELEASE_APP_CLIENT_ID` variable last. The release PR merges automatically after required checks pass.
 - Keep package versions, dist artifacts, and release tags aligned.
 - If release automation changes, update `README.md` install commands and this file together.
 
