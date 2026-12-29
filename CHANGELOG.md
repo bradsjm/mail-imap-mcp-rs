@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.2](https://github.com/bradsjm/mail-imap-mcp-rs/compare/v0.5.1...v0.5.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **deps:** update dependency ubuntu to v26 ([#13](https://github.com/bradsjm/mail-imap-mcp-rs/issues/13)) ([4929fed](https://github.com/bradsjm/mail-imap-mcp-rs/commit/4929fed7a064cb53b134ca8cded55059b3b68e3c))
+
 ## [0.5.1](https://github.com/bradsjm/mail-imap-mcp-rs/compare/v0.5.0...v0.5.1) (2026-12-29)
 
 
