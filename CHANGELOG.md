@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.1](https://github.com/bradsjm/mail-imap-mcp-rs/compare/v0.5.0...v0.5.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **deps:** update actions/checkout action to v7 ([#9](https://github.com/bradsjm/mail-imap-mcp-rs/issues/9)) ([75ed8da](https://github.com/bradsjm/mail-imap-mcp-rs/commit/75ed8dabd3093c608afe15c7e0fed232da40d6b3))
+
 ## [0.5.0]
 
 ### Breaking Changes
