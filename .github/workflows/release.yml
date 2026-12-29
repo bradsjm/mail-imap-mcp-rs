@@ -16,7 +16,7 @@ jobs:
   # Run 'dist plan' (or host) to determine what tasks we need to do
   plan:
     if: github.event.release.author.login == 'bradsjm-releases[bot]' && !github.event.release.prerelease
-    runs-on: "ubuntu-22.04"
+    runs-on: "ubuntu-26.04"
     outputs:
       val: ${{ steps.plan.outputs.manifest }}
       tag: ${{ steps.version.outputs.tag }}
@@ -160,7 +160,7 @@ jobs:
     needs:
       - plan
       - build-local-artifacts
-    runs-on: "ubuntu-22.04"
+    runs-on: "ubuntu-26.04"
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       BUILD_MANIFEST_NAME: target/distrib/global-dist-manifest.json
@@ -208,7 +208,7 @@ jobs:
     needs: build-global-artifacts
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     steps:
       - name: "Download GitHub Artifacts"
         uses: actions/download-artifact@v8
@@ -241,7 +241,7 @@ jobs:
     needs:
       - plan
       - host
-    runs-on: "ubuntu-22.04"
+    runs-on: "ubuntu-26.04"
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       PLAN: ${{ needs.plan.outputs.val }}
