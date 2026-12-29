@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.4](https://github.com/bradsjm/mail-imap-mcp-rs/compare/v0.5.3...v0.5.4) (2026-12-29)
+
+
+### Bug Fixes
+
+* **deps:** update actions/setup-node action to v7 ([#10](https://github.com/bradsjm/mail-imap-mcp-rs/issues/10)) ([7519a77](https://github.com/bradsjm/mail-imap-mcp-rs/commit/7519a77a07f4f81642839350db3507181148acd5))
+
 ## [0.5.3](https://github.com/bradsjm/mail-imap-mcp-rs/compare/v0.5.2...v0.5.3) (2026-12-29)
 
 
