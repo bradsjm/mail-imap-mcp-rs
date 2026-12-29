@@ -14,7 +14,7 @@ env:
 jobs:
   meta:
     if: github.event.release.author.login == 'bradsjm-releases[bot]' && !github.event.release.prerelease
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     outputs:
       tags: ${{ steps.meta.outputs.tags }}
       labels: ${{ steps.meta.outputs.labels }}
@@ -61,7 +61,7 @@ jobs:
       contents: read
       packages: write
     needs: meta
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     outputs:
       digest: ${{ steps.build.outputs.digest }}
     steps:
@@ -95,7 +95,7 @@ jobs:
       contents: read
       packages: write
     needs: meta
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     outputs:
       digest: ${{ steps.build.outputs.digest }}
     steps:
@@ -132,7 +132,7 @@ jobs:
       - meta
       - build-amd64
       - build-arm64
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
