@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.3](https://github.com/bradsjm/mail-imap-mcp-rs/compare/v0.5.2...v0.5.3) (2026-12-29)
+
+
+### Bug Fixes
+
+* **deps:** update actions/upload-artifact action to v7 ([#11](https://github.com/bradsjm/mail-imap-mcp-rs/issues/11)) ([a3cdfdd](https://github.com/bradsjm/mail-imap-mcp-rs/commit/a3cdfdd4cd34a2450c95b8f213cf83cf2b2de1d9))
+
 ## [0.5.2](https://github.com/bradsjm/mail-imap-mcp-rs/compare/v0.5.1...v0.5.2) (2026-12-29)
 
 
