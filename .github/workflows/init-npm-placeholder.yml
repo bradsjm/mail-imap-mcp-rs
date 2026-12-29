@@ -24,7 +24,7 @@ jobs:
       PACKAGE_REPOSITORY: "https://github.com/bradsjm/mail-imap-mcp-rs"
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
