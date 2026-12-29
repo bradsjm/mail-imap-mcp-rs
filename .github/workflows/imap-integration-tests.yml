@@ -37,7 +37,15 @@ jobs:
         shell: bash
         run: |
           dist plan --output-format=json > plan.json
-          jq -cer '"matrix=" + (.ci.github.artifacts_matrix | select(.include | length > 0) | tojson)' plan.json >> "$GITHUB_OUTPUT"
+          jq -cer '
+            .ci.github.artifacts_matrix
+            | if env.GITHUB_EVENT_NAME == "pull_request"
+              then .include |= map(select(.runner | startswith("macos-") | not))
+              else .
+              end
+            | select(.include | length > 0)
+            | "matrix=" + tojson
+          ' plan.json >> "$GITHUB_OUTPUT"
 
   native:
     needs: plan
